@@ -7,4 +7,4 @@ ranked optimization recommendations to GCS when the workload finishes.
 from .scheduler_plugin import XRayReporter
 
 __all__ = ["XRayReporter"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
