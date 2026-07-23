@@ -96,7 +96,7 @@ class XRayReporter(SchedulerPlugin):
         s = self.scheduler
         now = time.time()
         total_threads, processing, mem, spilled_disk = 0, 0, 0, 0
-        gpu_utils, gpu_mem = [], []
+        gpu_utils, gpu_mem, gils = [], [], []
         for addr, ws in list(s.workers.items()):
             m = ws.metrics or {}
             nthreads = getattr(ws, "nthreads", 0) or 0
@@ -108,6 +108,9 @@ class XRayReporter(SchedulerPlugin):
             sp = m.get("spilled_bytes") or m.get("spilled_nbytes") or {}
             w_spill = sp.get("disk", 0) if isinstance(sp, dict) else 0
             spilled_disk += w_spill
+            g = m.get("gil_contention")
+            if g is not None:
+                gils.append(g)
             gpu = m.get("gpu") or {}
             g_util = gpu.get("utilization")
             if g_util is not None:
@@ -129,6 +132,7 @@ class XRayReporter(SchedulerPlugin):
             "spilled_disk": spilled_disk,
             "gpu_util_mean": (sum(gpu_utils) / len(gpu_utils)) if gpu_utils else None,
             "gpu_mem_total": sum(gpu_mem) if gpu_mem else None,
+            "gil_contention_mean": (sum(gils) / len(gils)) if gils else None,
         })
 
     # ------------------------------------------------------------ harvest

@@ -1,0 +1,69 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>Dask X-Ray · 2026-07-23 07:44</title>
+<style>
+:root { --ink:#17202A; --paper:#FBFBF8; --line:#D8D9D2; --accent:#1C3F94; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink);
+  font:15px/1.55 "Avenir Next","Segoe UI",system-ui,sans-serif }
+main { max-width:880px; margin:0 auto; padding:32px 20px 64px }
+header h1 { font-size:30px; letter-spacing:-.01em; margin:0 }
+header .sub { color:#5B6470; font-family:ui-monospace,Menlo,monospace;
+  font-size:12.5px; margin-top:6px }
+h2 { font-size:14px; text-transform:uppercase; letter-spacing:.09em;
+  color:#5B6470; border-bottom:1px solid var(--line);
+  padding-bottom:6px; margin:36px 0 14px }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+  gap:10px; margin-top:22px }
+.card { border:1px solid var(--line); background:#fff; padding:12px 14px }
+.card-v { font-size:21px; font-weight:600; font-variant-numeric:tabular-nums }
+.card-k { font-size:11.5px; color:#5B6470; text-transform:uppercase;
+  letter-spacing:.06em; margin-top:2px }
+.finding { background:#fff; border:1px solid var(--line);
+  border-left:4px solid; padding:14px 16px; margin:0 0 12px }
+.finding h3 { margin:2px 0 6px; font-size:16.5px }
+.sev { font-size:11px; font-weight:700; text-transform:uppercase;
+  letter-spacing:.09em }
+.ev { margin:0 0 6px; color:#3A4450 }
+.rec { margin:0; }
+.rec::before { content:"→ "; color:var(--accent); font-weight:700 }
+.spark { width:100%; height:64px; background:#fff; border:1px solid var(--line) }
+.sparkrange { font-size:11.5px; color:#5B6470;
+  font-family:ui-monospace,Menlo,monospace; margin:4px 0 8px }
+.bar-row { display:flex; align-items:center; gap:10px; margin:5px 0 }
+.bar-name { flex:0 0 150px; font-family:ui-monospace,Menlo,monospace;
+  font-size:12.5px }
+.bar-track { flex:1; height:12px; background:#EDEEE8; }
+.bar-fill { display:block; height:100%; background:var(--accent) }
+.bar-val { flex:0 0 120px; text-align:right; font-size:12.5px;
+  font-variant-numeric:tabular-nums }
+table { width:100%; border-collapse:collapse; background:#fff;
+  border:1px solid var(--line); font-size:13.5px }
+th,td { padding:7px 10px; text-align:right; border-bottom:1px solid var(--line) }
+th:first-child,td:first-child { text-align:left }
+th { font-size:11px; text-transform:uppercase; letter-spacing:.07em;
+  color:#5B6470 }
+.mono { font-family:ui-monospace,Menlo,monospace; font-size:12.5px }
+.nodata { color:#5B6470; font-style:italic }
+footer { margin-top:40px; color:#5B6470; font-size:12px }
+</style></head><body><main>
+<header>
+  <h1>Dask X-Ray report</h1>
+  <div class='sub'>tcp://127.0.0.1:32939 · dask
+  2026.7.1 · 2026-07-23 07:44</div>
+</header>
+<div class='cards'><div class='card'><div class='card-v'>5s</div><div class='card-k'>wall time</div></div><div class='card'><div class='card-v'>50</div><div class='card-k'>tasks completed</div></div><div class='card'><div class='card-v'>2</div><div class='card-k'>workers (peak)</div></div><div class='card'><div class='card-v'>44%</div><div class='card-k'>mean occupancy</div></div><div class='card'><div class='card-v'>1.4 GiB</div><div class='card-k'>peak memory</div></div><div class='card'><div class='card-v'>0 B</div><div class='card-k'>spilled to disk</div></div></div>
+<h2>Findings &amp; recommendations</h2>
+<div class='finding' style='border-left-color:#B26A00'><div class='sev' style='color:#B26A00'>Worth tuning</div><h3>Cluster idle 56% of the time</h3><p class='ev'>Mean thread occupancy 44% across 2 workers / 4 threads.</p><p class='rec'>Either shrink the cluster (cost) or raise parallelism: aim for npartitions ≥ 2-4× total threads, and check for long single-threaded driver phases between submits.</p></div><div class='finding' style='border-left-color:#B26A00'><div class='sev' style='color:#B26A00'>Worth tuning</div><h3>Threads wait more than they compute</h3><p class='ev'>~5s of in-thread non-CPU time (GIL contention or blocking I/O) vs ~2s of CPU time.</p><p class='rec'>If code is pure-Python-heavy, run more worker processes with fewer threads each (e.g. nthreads=1-2); for I/O-bound reads or memory-bandwidth-bound numerics this can be normal; for I/O consider async-friendly readers.</p></div>
+<h2>Where the time went</h2>
+<div class='bar-row'><span class='bar-name'>thread-noncpu</span><span class='bar-track'><span class='bar-fill' style='width:72.9%'></span></span><span class='bar-val'>5s · 73%</span></div><div class='bar-row'><span class='bar-name'>thread-cpu</span><span class='bar-track'><span class='bar-fill' style='width:23.8%'></span></span><span class='bar-val'>2s · 24%</span></div><div class='bar-row'><span class='bar-name'>executor</span><span class='bar-track'><span class='bar-fill' style='width:1.4%'></span></span><span class='bar-val'>0s · 1%</span></div><div class='bar-row'><span class='bar-name'>network-transfer</span><span class='bar-track'><span class='bar-fill' style='width:1.3%'></span></span><span class='bar-val'>0s · 1%</span></div><div class='bar-row'><span class='bar-name'>other</span><span class='bar-track'><span class='bar-fill' style='width:0.6%'></span></span><span class='bar-val'>0s · 1%</span></div>
+<h2>Thread occupancy over the run (%)</h2>
+<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 38.5,58.0 73.0,58.0 107.5,58.0 142.0,6.0 176.5,6.0 211.0,6.0 245.5,6.0 280.0,6.0 314.5,6.0 349.0,45.0 383.5,6.0 418.0,45.0 452.5,58.0 487.0,58.0 521.5,58.0 556.0,58.0' fill='none' stroke='#1C3F94' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0% · max 100.0%</div>
+<h2>Cluster memory (GiB)</h2>
+<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 38.5,58.0 73.0,58.0 107.5,53.5 142.0,53.5 176.5,53.5 211.0,51.7 245.5,51.7 280.0,46.0 314.5,27.0 349.0,27.0 383.5,17.1 418.0,17.1 452.5,6.0 487.0,34.8 521.5,34.8 556.0,58.0' fill='none' stroke='#6B3FA0' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0 GiB · max 1.4 GiB</div>
+
+<h2>Heaviest task groups</h2>
+<div class='nodata'>no task groups recorded</div>
+<footer>Generated automatically by dask-xray-reporter. Sampling interval and
+delivery are configured via XRAY_* environment variables.</footer>
+</main></body></html>

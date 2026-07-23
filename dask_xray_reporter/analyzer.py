@@ -5,10 +5,13 @@ Severity ordering drives report layout (worst first).
 """
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 
 GiB = 1024 ** 3
 _SEV_ORDER = {"high": 0, "medium": 1, "info": 2}
+# minimum run length before the idle-cluster rule applies
+_MIN_WALL_S = float(os.environ.get("XRAY_MIN_WALL_S", "120"))
 
 
 def _mean(xs):
@@ -23,6 +26,8 @@ def summarize(data: dict) -> dict:
     peak_mem = max((s["memory"] for s in samples), default=0)
     peak_spill = max((s["spilled_disk"] for s in samples), default=0)
     gpu_utils = [s["gpu_util_mean"] for s in samples if s.get("gpu_util_mean") is not None]
+    gils = [s.get("gil_contention_mean") for s in samples
+            if s.get("gil_contention_mean") is not None]
     max_workers = max((s["n_workers"] for s in samples), default=0)
     max_threads = max((s["total_threads"] for s in samples), default=0)
 
@@ -55,6 +60,7 @@ def summarize(data: dict) -> dict:
         "peak_spilled_disk": peak_spill,
         "gpu_present": bool(gpu_utils),
         "gpu_util_mean": _mean(gpu_utils),
+        "gil_contention_mean": _mean(gils),
         "max_workers": max_workers,
         "max_threads": max_threads,
         "activity_seconds": dict(activity),
@@ -123,7 +129,7 @@ def analyze(data: dict) -> list[dict]:
                            "read time.",
         ))
 
-    if s["occupancy"] < 0.5 and s["wall_seconds"] > 120:
+    if s["occupancy"] < 0.5 and s["wall_seconds"] > _MIN_WALL_S:
         f.append(dict(
             severity="medium",
             title=f"Cluster idle {100*(1-s['occupancy']):.0f}% of the time",
@@ -134,15 +140,27 @@ def analyze(data: dict) -> list[dict]:
                            "long single-threaded driver phases between submits.",
         ))
 
-    if busy > 0 and noncpu > compute:
+    gil = s.get("gil_contention_mean")
+    if gil is not None and gil > 0.25:
         f.append(dict(
             severity="medium",
-            title="Threads wait more than they compute",
-            evidence=f"~{noncpu:,.0f}s of in-thread non-CPU time (GIL contention or "
-                     f"blocking I/O) vs ~{compute:,.0f}s of CPU time.",
-            recommendation="For pure-Python-heavy code, run more worker processes "
-                           "with fewer threads each (e.g. nthreads=1-2); for I/O-bound "
-                           "reads, this is expected but consider async-friendly readers.",
+            title=f"High GIL contention ({100*gil:.0f}% of the time)",
+            evidence="Measured directly via the GIL monitor across workers.",
+            recommendation="Pure-Python-heavy tasks are serializing on the GIL: "
+                           "run more worker processes with fewer threads each "
+                           "(e.g. nthreads=1-2), or vectorize hot loops.",
+        ))
+    elif busy > 0 and noncpu > 1.5 * compute and noncpu > 0.25 * busy:
+        # Without the GIL monitor this is ambiguous: could be GIL contention,
+        # blocking I/O, or perfectly normal memory-bandwidth-bound numerics.
+        f.append(dict(
+            severity="info",
+            title="Busy time is mostly non-CPU thread time",
+            evidence=f"~{noncpu:,.0f}s in-thread non-CPU vs ~{compute:,.0f}s CPU. "
+                     "This is normal for memory-bandwidth-bound numeric code.",
+            recommendation="If tasks are pure-Python-heavy, enable the GIL monitor "
+                           "(distributed.admin.system-monitor.gil.enabled + "
+                           "gilknocker) for a definitive contention signal.",
         ))
 
     if busy > 0 and ser > 0.2 * busy:
