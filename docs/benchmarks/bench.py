@@ -1,4 +1,4 @@
-"""Benchmark harness: run one (scenario, variant) with the dasklens plugin.
+"""Benchmark harness: run one (scenario, variant) with the xray plugin.
 Variant A = naive baseline; variant B = same workload after applying the
 recommendation from A's report. Prints one JSON line with wall time and
 the findings the report produced.
@@ -91,7 +91,7 @@ async def main():
             await asyncio.sleep(1.0)  # let the sampler catch the tail
         await cluster.scheduler.plugins["dasklens"].flush(
             reason=f"bench-{SCEN}-{VAR}")
-    with open(os.path.join(OUT, "summary.txt")) as fh:
+    with open(sorted(__import__("glob").glob(os.path.join(OUT, "dasklens_summary_*.txt")))[-1]) as fh:
         summ = fh.read()
     findings = [ln.strip() for ln in summ.splitlines()
                 if ln[:2] in ("1.", "2.", "3.", "4.", "5.")]

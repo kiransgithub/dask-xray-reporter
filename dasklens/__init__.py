@@ -7,4 +7,4 @@ ranked optimization recommendations to GCS when the workload finishes.
 from .scheduler_plugin import DaskLens
 
 __all__ = ["DaskLens"]
-__version__ = "0.3.0"
+__version__ = "0.3.1"

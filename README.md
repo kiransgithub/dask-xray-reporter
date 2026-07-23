@@ -26,7 +26,7 @@ stdout so it shows up at the end of the Dataproc job driver output.
   (grace window `DASKLENS_FLUSH_GRACE_S`, default 20s) in case teardown is a
   hard kill.
 - **Delivery:** self-contained HTML + text summary to
-  `gs://$DASKLENS_GCS_BUCKET/$DASKLENS_GCS_PREFIX/<cluster>/<utc-ts>/` using the
+  `gs://$DASKLENS_GCS_BUCKET/$DASKLENS_GCS_PREFIX/<job>/<utc-ts>/` with collision-proof filenames `dasklens_report_<job>_<utc-ts>.html` (job label from `DASKLENS_JOB_NAME`, falling back to the cluster name) using the
   cluster service account (ADC). Local copy always kept in `/tmp/dasklens`.
 
 ## Injecting into your Docker image
@@ -76,6 +76,7 @@ distributed:
 | `DASKLENS_SAMPLE_INTERVAL_MS` | `5000` | Telemetry sample interval |
 | `DASKLENS_FLUSH_GRACE_S` | `20` | Wait after last client disconnect |
 | `DASKLENS_LOCAL_DIR` | `/tmp/dasklens` | Local report copy |
+| `DASKLENS_JOB_NAME` | (cluster name) | Label in report filenames |
 
 ## Version compatibility
 
