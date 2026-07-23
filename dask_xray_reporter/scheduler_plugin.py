@@ -57,6 +57,7 @@ class XRayReporter(SchedulerPlugin):
         self._flushing = False
         self._flushed_once = False
         self.tg_snapshot: dict[str, dict] = {}
+        self.worker_inventory: dict[str, dict] = {}
 
     # ------------------------------------------------------------ lifecycle
     async def start(self, scheduler):
@@ -106,6 +107,17 @@ class XRayReporter(SchedulerPlugin):
         gpu_utils, gpu_mem, gils = [], [], []
         for addr, ws in list(s.workers.items()):
             m = ws.metrics or {}
+            if addr not in self.worker_inventory:
+                extra_gpu = (getattr(ws, "extra", None) or {}).get("gpu") or {}
+                self.worker_inventory[addr] = {
+                    "name": str(getattr(ws, "name", addr)),
+                    "host": getattr(ws, "host", "?"),
+                    "nthreads": getattr(ws, "nthreads", 0) or 0,
+                    "memory_limit": int(getattr(ws, "memory_limit", 0) or 0),
+                    "gpu_name": extra_gpu.get("name"),
+                    "gpu_memory_total": extra_gpu.get("memory-total"),
+                    "has_gpu": False,
+                }
             nthreads = getattr(ws, "nthreads", 0) or 0
             total_threads += nthreads
             nproc = len(getattr(ws, "processing", ()) or ())
@@ -125,6 +137,7 @@ class XRayReporter(SchedulerPlugin):
             if g_util is not None:
                 gpu_utils.append(g_util)
                 gpu_mem.append(gpu.get("memory-used", 0))
+                self.worker_inventory[addr]["has_gpu"] = True
             self.worker_samples[addr].append(
                 {"ts": now, "cpu": m.get("cpu", 0), "memory": w_mem,
                  "spilled_disk": w_spill,
@@ -185,7 +198,21 @@ class XRayReporter(SchedulerPlugin):
             "n_tasks_completed": self.n_transitions_to_memory,
             "task_groups": task_groups,
             "fine_metrics": fine,
+            "inventory": self._inventory(),
         }
+
+    def _inventory(self) -> dict:
+        import platform
+        sched = {"python": platform.python_version(),
+                 "platform": f"{platform.system()} {platform.machine()}"}
+        try:
+            import psutil
+            sched["scheduler_host_cpus"] = psutil.cpu_count()
+            sched["scheduler_host_memory"] = psutil.virtual_memory().total
+        except Exception:
+            pass
+        return {"scheduler": sched,
+                "workers": list(self.worker_inventory.values())}
 
     # ------------------------------------------------------------ flush
     async def flush(self, reason: str = "manual"):

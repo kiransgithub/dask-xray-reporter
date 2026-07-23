@@ -1,6 +1,6 @@
 <!doctype html><html lang='en'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>Dask X-Ray · 2026-07-23 06:25</title>
+<title>Dask X-Ray · 2026-07-23 15:09</title>
 <style>
 :root { --ink:#17202A; --paper:#FBFBF8; --line:#D8D9D2; --accent:#1C3F94; }
 * { box-sizing:border-box }
@@ -45,25 +45,28 @@ th { font-size:11px; text-transform:uppercase; letter-spacing:.07em;
   color:#5B6470 }
 .mono { font-family:ui-monospace,Menlo,monospace; font-size:12.5px }
 .nodata { color:#5B6470; font-style:italic }
+.sysline { font-size:13.5px; color:#3A4450; margin:0 0 10px }
 footer { margin-top:40px; color:#5B6470; font-size:12px }
 </style></head><body><main>
 <header>
   <h1>Dask X-Ray report</h1>
-  <div class='sub'>tcp://127.0.0.1:34261 · dask
-  2026.7.1 · 2026-07-23 06:25</div>
+  <div class='sub'>tcp://127.0.0.1:36013 · dask
+  2026.7.1 · 2026-07-23 15:09</div>
 </header>
-<div class='cards'><div class='card'><div class='card-v'>9s</div><div class='card-k'>wall time</div></div><div class='card'><div class='card-v'>2,054</div><div class='card-k'>tasks completed</div></div><div class='card'><div class='card-v'>2</div><div class='card-k'>workers (peak)</div></div><div class='card'><div class='card-v'>54%</div><div class='card-k'>mean occupancy</div></div><div class='card'><div class='card-v'>216.6 MiB</div><div class='card-k'>peak memory</div></div><div class='card'><div class='card-v'>0 B</div><div class='card-k'>spilled to disk</div></div></div>
+<div class='cards'><div class='card'><div class='card-v'>7s</div><div class='card-k'>wall time</div></div><div class='card'><div class='card-v'>38</div><div class='card-k'>tasks completed</div></div><div class='card'><div class='card-v'>2</div><div class='card-k'>workers (peak)</div></div><div class='card'><div class='card-v'>49%</div><div class='card-k'>mean occupancy</div></div><div class='card'><div class='card-v'>357.9 MiB</div><div class='card-k'>peak memory</div></div><div class='card'><div class='card-v'>0 B</div><div class='card-k'>spilled to disk</div></div></div>
+<h2>System resources available</h2>
+<p class='sysline'>2 worker(s) · 4 threads · 3.9 GiB memory limit · Python 3.12.3 · Linux x86_64</p><table><thead><tr><th>Workers</th><th>Threads each</th><th>Memory limit each</th><th>GPU</th><th>Hosts</th></tr></thead><tbody><tr><td>2×</td><td>2</td><td>2.0 GiB</td><td>—</td><td>1</td></tr></tbody></table>
 <h2>Findings &amp; recommendations</h2>
-<div class='finding' style='border-left-color:#B3261E'><div class='sev' style='color:#B3261E'>Fix first</div><h3>Network transfer rivals compute time</h3><p class='ev'>~5s moving data vs ~6s of CPU compute.</p><p class='rec'>Workload is shuffle/transfer-bound: repartition before wide ops, enable the p2p shuffle (dask.config shuffle=&#x27;p2p&#x27;), reduce split_out, and keep joins on pre-partitioned keys.</p></div><div class='finding' style='border-left-color:#B26A00'><div class='sev' style='color:#B26A00'>Worth tuning</div><h3>Tasks are tiny (avg &lt;0.1 ms)</h3><p class='ev'>2,054 tasks completed; scheduler overhead (~&lt;1 ms/task) is a large fraction of each task.</p><p class='rec'>Partitions are too small. Repartition to fewer, larger chunks (aim ≥ 100 ms per task) or increase blocksize at read time.</p></div>
+<div class='finding' style='border-left-color:#B26A00'><div class='sev' style='color:#B26A00'>Worth tuning</div><h3>Cluster idle 51% of the time</h3><p class='ev'>Mean thread occupancy 49% across 2 workers / 4 threads.</p><p class='rec'>Either shrink the cluster (cost) or raise parallelism: aim for npartitions ≥ 2-4× total threads, and check for long single-threaded driver phases between submits.</p></div><div class='finding' style='border-left-color:#2F6B4F'><div class='sev' style='color:#2F6B4F'>Note</div><h3>Busy time is mostly non-CPU thread time</h3><p class='ev'>~6s in-thread non-CPU vs ~2s CPU. This is normal for memory-bandwidth-bound numeric code.</p><p class='rec'>If tasks are pure-Python-heavy, enable the GIL monitor (distributed.admin.system-monitor.gil.enabled + gilknocker) for a definitive contention signal.</p></div>
 <h2>Where the time went</h2>
-<div class='bar-row'><span class='bar-name'>executor</span><span class='bar-track'><span class='bar-fill' style='width:33.0%'></span></span><span class='bar-val'>5s · 33%</span></div><div class='bar-row'><span class='bar-name'>network-transfer</span><span class='bar-track'><span class='bar-fill' style='width:32.5%'></span></span><span class='bar-val'>5s · 33%</span></div><div class='bar-row'><span class='bar-name'>other</span><span class='bar-track'><span class='bar-fill' style='width:23.3%'></span></span><span class='bar-val'>4s · 23%</span></div><div class='bar-row'><span class='bar-name'>thread-noncpu</span><span class='bar-track'><span class='bar-fill' style='width:7.4%'></span></span><span class='bar-val'>1s · 7%</span></div><div class='bar-row'><span class='bar-name'>thread-cpu</span><span class='bar-track'><span class='bar-fill' style='width:3.8%'></span></span><span class='bar-val'>1s · 4%</span></div>
+<div class='bar-row'><span class='bar-name'>thread-noncpu</span><span class='bar-track'><span class='bar-fill' style='width:74.8%'></span></span><span class='bar-val'>6s · 75%</span></div><div class='bar-row'><span class='bar-name'>thread-cpu</span><span class='bar-track'><span class='bar-fill' style='width:21.5%'></span></span><span class='bar-val'>2s · 21%</span></div><div class='bar-row'><span class='bar-name'>executor</span><span class='bar-track'><span class='bar-fill' style='width:1.9%'></span></span><span class='bar-val'>0s · 2%</span></div><div class='bar-row'><span class='bar-name'>network-transfer</span><span class='bar-track'><span class='bar-fill' style='width:1.2%'></span></span><span class='bar-val'>0s · 1%</span></div><div class='bar-row'><span class='bar-name'>other</span><span class='bar-track'><span class='bar-fill' style='width:0.6%'></span></span><span class='bar-val'>0s · 1%</span></div>
 <h2>Thread occupancy over the run (%)</h2>
-<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 24.4,58.0 44.9,58.0 65.3,58.0 85.8,58.0 106.2,6.0 126.7,6.0 147.1,6.0 167.6,6.0 188.0,6.0 208.4,6.0 228.9,6.0 249.3,6.0 269.8,6.0 290.2,6.0 310.7,58.0 331.1,6.0 351.6,6.0 372.0,6.0 392.4,6.0 412.9,6.0 433.3,58.0 453.8,58.0 474.2,58.0 494.7,58.0 515.1,58.0 535.6,58.0 556.0,58.0' fill='none' stroke='#1C3F94' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0% · max 100.0%</div>
+<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 33.1,58.0 62.1,58.0 91.2,58.0 120.2,58.0 149.3,6.0 178.3,6.0 207.4,6.0 236.4,6.0 265.5,6.0 294.5,6.0 323.6,6.0 352.6,6.0 381.7,6.0 410.7,19.0 439.8,58.0 468.8,58.0 497.9,58.0 526.9,58.0 556.0,58.0' fill='none' stroke='#1C3F94' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0% · max 100.0%</div>
 <h2>Cluster memory (GiB)</h2>
-<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 24.4,58.0 44.9,58.0 65.3,58.0 85.8,28.5 106.2,28.5 126.7,28.5 147.1,16.8 167.6,16.8 188.0,16.1 208.4,9.7 228.9,9.7 249.3,9.5 269.8,9.5 290.2,6.0 310.7,8.5 331.1,8.5 351.6,14.2 372.0,14.2 392.4,14.2 412.9,14.0 433.3,14.0 453.8,13.5 474.2,13.5 494.7,13.1 515.1,13.1 535.6,13.1 556.0,58.0' fill='none' stroke='#6B3FA0' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0 GiB · max 0.2 GiB</div>
+<svg viewBox='0 0 560 64' class='spark' role='img'><polyline points='4.0,58.0 33.1,58.0 62.1,58.0 91.2,40.1 120.2,40.1 149.3,40.1 178.3,40.1 207.4,40.1 236.4,39.9 265.5,32.6 294.5,32.6 323.6,21.8 352.6,6.0 381.7,6.0 410.7,31.3 439.8,31.3 468.8,23.3 497.9,32.6 526.9,32.6 556.0,58.0' fill='none' stroke='#6B3FA0' stroke-width='1.8'/></svg><div class='sparkrange'>min 0.0 GiB · max 0.3 GiB</div>
 
 <h2>Heaviest task groups</h2>
-<div class='nodata'>no task groups recorded</div>
+<table><thead><tr><th>Task group</th><th>Tasks</th><th>Errors</th><th>Total time</th><th>Data</th></tr></thead><tbody><tr><td class='mono'>random_sample-mean_chunk-8f6e9ae6a91239ede784f4bac4ceb34e</td><td>16</td><td>0</td><td>8s</td><td>4.1 KiB</td></tr><tr><td class='mono'>mean_combine-partial-19f337d5095864ecf0f7751cf2e4bf36</td><td>4</td><td>0</td><td>0s</td><td>640 B</td></tr><tr><td class='mono'>mean_chunk-8f6e9ae6a91239ede784f4bac4ceb34e</td><td>16</td><td>0</td><td>0s</td><td>3.8 KiB</td></tr><tr><td class='mono'>finalize-hlgfinalizecompute</td><td>1</td><td>0</td><td>0s</td><td>0 B</td></tr><tr><td class='mono'>mean_agg-aggregate</td><td>1</td><td>0</td><td>0s</td><td>0 B</td></tr></tbody></table>
 <footer>Generated automatically by dask-xray-reporter. Sampling interval and
 delivery are configured via XRAY_* environment variables.</footer>
 </main></body></html>

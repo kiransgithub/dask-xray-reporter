@@ -70,6 +70,45 @@ def _activity_bars(activity: dict) -> str:
     return "".join(rows)
 
 
+def _system_section(data: dict) -> str:
+    inv = data.get("inventory") or {}
+    workers = inv.get("workers") or []
+    sched = inv.get("scheduler") or {}
+    if not workers:
+        return "<div class='nodata'>no worker inventory recorded</div>"
+    # aggregate identical hardware shapes so large clusters stay readable
+    shapes: dict[tuple, dict] = {}
+    for w in workers:
+        key = (w.get("nthreads"), w.get("memory_limit"),
+               bool(w.get("has_gpu") or w.get("gpu_name")), w.get("gpu_name"))
+        e = shapes.setdefault(key, {"count": 0, "hosts": set()})
+        e["count"] += 1
+        e["hosts"].add(w.get("host", "?"))
+    total_threads = sum(w.get("nthreads", 0) for w in workers)
+    total_mem = sum(w.get("memory_limit", 0) for w in workers)
+    n_gpu = sum(1 for w in workers if w.get("has_gpu") or w.get("gpu_name"))
+    summary = (f"{len(workers)} worker(s) · {total_threads} threads · "
+               f"{_fmt_bytes(total_mem)} memory limit"
+               + (f" · {n_gpu} GPU worker(s)" if n_gpu else "")
+               + f" · Python {_html.escape(str(sched.get('python', '?')))}"
+               + f" · {_html.escape(str(sched.get('platform', '')))}")
+    rows = ["<table><thead><tr><th>Workers</th><th>Threads each</th>"
+            "<th>Memory limit each</th><th>GPU</th><th>Hosts</th></tr></thead><tbody>"]
+    for (nth, mem, has_gpu, gname), e in sorted(shapes.items(),
+                                                key=lambda kv: -kv[1]["count"]):
+        gpu_txt = (_html.escape(gname) if gname
+                   else ("yes" if has_gpu else "—"))
+        gm = next((w.get("gpu_memory_total") for w in workers
+                   if w.get("gpu_name") == gname and gname), None)
+        if gm:
+            gpu_txt += f" ({_fmt_bytes(gm)})"
+        rows.append(f"<tr><td>{e['count']}×</td><td>{nth}</td>"
+                    f"<td>{_fmt_bytes(mem or 0)}</td><td>{gpu_txt}</td>"
+                    f"<td>{len(e['hosts'])}</td></tr>")
+    rows.append("</tbody></table>")
+    return f"<p class='sysline'>{summary}</p>" + "".join(rows)
+
+
 def _tg_table(task_groups: list[dict]) -> str:
     tgs = sorted(task_groups, key=lambda t: -t["duration"])[:15]
     if not tgs:
@@ -91,8 +130,15 @@ def _tg_table(task_groups: list[dict]) -> str:
 
 def render_text(data: dict, findings: list[dict]) -> str:
     s = summarize(data)
+    inv = data.get("inventory") or {}
+    ws = inv.get("workers") or []
+    sysline = (f"System: {len(ws)} workers, "
+               f"{sum(w.get('nthreads', 0) for w in ws)} threads, "
+               f"{_fmt_bytes(sum(w.get('memory_limit', 0) for w in ws))} mem limit, "
+               f"{sum(1 for w in ws if w.get('has_gpu') or w.get('gpu_name'))} GPU workers")
     lines = [
         "DASK X-RAY REPORT",
+        sysline,
         f"Wall time {_fmt_dur(s['wall_seconds'])} · "
         f"{s['n_tasks_completed']:,} tasks · {s['max_workers']} workers · "
         f"occupancy {100*s['occupancy']:.0f}%"
@@ -193,6 +239,7 @@ th {{ font-size:11px; text-transform:uppercase; letter-spacing:.07em;
   color:#5B6470 }}
 .mono {{ font-family:ui-monospace,Menlo,monospace; font-size:12.5px }}
 .nodata {{ color:#5B6470; font-style:italic }}
+.sysline {{ font-size:13.5px; color:#3A4450; margin:0 0 10px }}
 footer {{ margin-top:40px; color:#5B6470; font-size:12px }}
 </style></head><body><main>
 <header>
@@ -201,6 +248,8 @@ footer {{ margin-top:40px; color:#5B6470; font-size:12px }}
   {_html.escape(meta['dask_version'])} · {when}</div>
 </header>
 <div class='cards'>{cards}</div>
+<h2>System resources available</h2>
+{_system_section(data)}
 <h2>Findings &amp; recommendations</h2>
 {findings_html}
 <h2>Where the time went</h2>
