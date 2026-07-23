@@ -1,4 +1,4 @@
-"""Benchmark harness: run one (scenario, variant) with the xray plugin.
+"""Benchmark harness: run one (scenario, variant) with the dasklens plugin.
 Variant A = naive baseline; variant B = same workload after applying the
 recommendation from A's report. Prints one JSON line with wall time and
 the findings the report produced.
