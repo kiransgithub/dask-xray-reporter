@@ -1,0 +1,206 @@
+"""XRayReporter: a passive SchedulerPlugin that records cluster telemetry
+and produces a human-readable post-run report.
+
+Zero user-code changes: activated via distributed preload (see
+preload_scheduler.py). All collection is scheduler-local and cheap:
+- a PeriodicCallback samples worker heartbeat metrics every N seconds
+- lifecycle hooks record worker/client churn and task errors
+- at flush time we harvest Dask's own aggregates (task_groups and
+  cumulative_worker_metrics a.k.a. "fine performance metrics")
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections import defaultdict
+
+from distributed.diagnostics.plugin import SchedulerPlugin
+from tornado.ioloop import PeriodicCallback
+
+try:  # key_split moved around across dask versions
+    from dask.utils import key_split
+except ImportError:  # pragma: no cover
+    from dask.base import key_split  # type: ignore
+
+log = logging.getLogger("dask_xray_reporter")
+
+SAMPLE_INTERVAL_MS = int(os.environ.get("XRAY_SAMPLE_INTERVAL_MS", "5000"))
+# grace period after the last client disconnects before we flush
+FLUSH_GRACE_S = float(os.environ.get("XRAY_FLUSH_GRACE_S", "20"))
+
+
+def _real_clients(scheduler) -> list[str]:
+    return [c for c in scheduler.clients if not str(c).startswith("fire-and-forget")]
+
+
+class XRayReporter(SchedulerPlugin):
+    name = "xray-reporter"
+    idempotent = True
+
+    def __init__(self, scheduler):
+        self.scheduler = scheduler
+        self.started_at = time.time()
+        self.samples: list[dict] = []                    # cluster-level time series
+        self.worker_samples: dict[str, list] = defaultdict(list)
+        self.worker_events: list[tuple] = []             # (ts, event, addr)
+        self.erred_by_prefix: dict[str, int] = defaultdict(int)
+        self.n_transitions_to_memory = 0
+        self.last_activity = time.time()
+        self._pc: PeriodicCallback | None = None
+        self._flushing = False
+        self._flushed_once = False
+
+    # ------------------------------------------------------------ lifecycle
+    async def start(self, scheduler):
+        self._pc = PeriodicCallback(self._sample, SAMPLE_INTERVAL_MS)
+        self._pc.start()
+        log.info("xray-reporter started (sample interval %sms)", SAMPLE_INTERVAL_MS)
+
+    async def before_close(self):
+        # graceful scheduler shutdown (Dataproc job end / cluster delete)
+        await self.flush(reason="scheduler-close")
+
+    # ------------------------------------------------------------ hooks
+    def add_worker(self, scheduler=None, worker=None, **kwargs):
+        self.worker_events.append((time.time(), "add", worker))
+
+    def remove_worker(self, scheduler=None, worker=None, **kwargs):
+        self.worker_events.append((time.time(), "remove", worker))
+
+    def transition(self, key, start, finish, *args, **kwargs):
+        if finish == "memory":
+            self.n_transitions_to_memory += 1
+            self.last_activity = time.time()
+        elif finish == "erred":
+            try:
+                self.erred_by_prefix[key_split(key)] += 1
+            except Exception:
+                self.erred_by_prefix["<unknown>"] += 1
+
+    def remove_client(self, scheduler=None, client=None, **kwargs):
+        if not _real_clients(self.scheduler):
+            # last client left; flush after a grace window unless a new
+            # client shows up (common in per-job ephemeral clusters where
+            # teardown may be a hard kill).
+            loop = asyncio.get_event_loop()
+            loop.call_later(FLUSH_GRACE_S, self._flush_if_still_idle)
+
+    def _flush_if_still_idle(self):
+        if not _real_clients(self.scheduler):
+            asyncio.ensure_future(self.flush(reason="last-client-disconnect"))
+
+    # ------------------------------------------------------------ sampling
+    def _sample(self):
+        s = self.scheduler
+        now = time.time()
+        total_threads, processing, mem, spilled_disk = 0, 0, 0, 0
+        gpu_utils, gpu_mem = [], []
+        for addr, ws in list(s.workers.items()):
+            m = ws.metrics or {}
+            nthreads = getattr(ws, "nthreads", 0) or 0
+            total_threads += nthreads
+            nproc = len(getattr(ws, "processing", ()) or ())
+            processing += min(nproc, nthreads) if nthreads else nproc
+            w_mem = m.get("memory", 0) or 0
+            mem += w_mem
+            sp = m.get("spilled_bytes") or m.get("spilled_nbytes") or {}
+            w_spill = sp.get("disk", 0) if isinstance(sp, dict) else 0
+            spilled_disk += w_spill
+            gpu = m.get("gpu") or {}
+            g_util = gpu.get("utilization")
+            if g_util is not None:
+                gpu_utils.append(g_util)
+                gpu_mem.append(gpu.get("memory-used", 0))
+            self.worker_samples[addr].append(
+                {"ts": now, "cpu": m.get("cpu", 0), "memory": w_mem,
+                 "spilled_disk": w_spill,
+                 "event_loop_interval": m.get("event_loop_interval"),
+                 "gpu_util": g_util}
+            )
+        self.samples.append({
+            "ts": now,
+            "n_workers": len(s.workers),
+            "total_threads": total_threads,
+            "busy_threads": processing,
+            "occupancy_frac": (processing / total_threads) if total_threads else 0.0,
+            "memory": mem,
+            "spilled_disk": spilled_disk,
+            "gpu_util_mean": (sum(gpu_utils) / len(gpu_utils)) if gpu_utils else None,
+            "gpu_mem_total": sum(gpu_mem) if gpu_mem else None,
+        })
+
+    # ------------------------------------------------------------ harvest
+    def _harvest(self) -> dict:
+        s = self.scheduler
+        task_groups = []
+        for name, tg in list(getattr(s, "task_groups", {}).items()):
+            try:
+                task_groups.append({
+                    "name": name,
+                    "states": dict(getattr(tg, "states", {}) or {}),
+                    "duration": float(getattr(tg, "duration", 0.0) or 0.0),
+                    "nbytes_total": int(getattr(tg, "nbytes_total", 0) or 0),
+                    "all_durations": {k: float(v) for k, v in
+                                      dict(getattr(tg, "all_durations", {}) or {}).items()},
+                })
+            except Exception:
+                continue
+        fine = []
+        for k, v in dict(getattr(s, "cumulative_worker_metrics", {}) or {}).items():
+            try:
+                fine.append({"key": [str(p) for p in (k if isinstance(k, tuple) else (k,))],
+                             "value": float(v)})
+            except Exception:
+                continue
+        return {
+            "meta": {
+                "scheduler_address": getattr(s, "address", "?"),
+                "started_at": self.started_at,
+                "flushed_at": time.time(),
+                "dask_version": _dask_version(),
+            },
+            "samples": self.samples,
+            "worker_samples": {k: v for k, v in self.worker_samples.items()},
+            "worker_events": self.worker_events,
+            "erred_by_prefix": dict(self.erred_by_prefix),
+            "n_tasks_completed": self.n_transitions_to_memory,
+            "task_groups": task_groups,
+            "fine_metrics": fine,
+        }
+
+    # ------------------------------------------------------------ flush
+    async def flush(self, reason: str = "manual"):
+        if self._flushing:
+            return
+        self._flushing = True
+        try:
+            from .analyzer import analyze
+            from .render import render_html, render_text
+            from .sinks import deliver
+
+            data = self._harvest()
+            findings = analyze(data)
+            html = render_html(data, findings)
+            text = render_text(data, findings)
+            # never block the scheduler event loop on network I/O
+            url = await asyncio.get_event_loop().run_in_executor(
+                None, deliver, html, text, reason
+            )
+            if url:
+                # stdout on purpose: surfaces in the Dataproc job driver log
+                print(f"\n=== Dask X-Ray report ({reason}): {url} ===\n", flush=True)
+            self._flushed_once = True
+        except Exception:
+            log.exception("xray-reporter flush failed (reason=%s)", reason)
+        finally:
+            self._flushing = False
+
+
+def _dask_version() -> str:
+    try:
+        import distributed
+        return distributed.__version__
+    except Exception:
+        return "?"
