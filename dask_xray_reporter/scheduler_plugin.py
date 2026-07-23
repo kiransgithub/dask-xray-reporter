@@ -26,9 +26,14 @@ except ImportError:  # pragma: no cover
 
 log = logging.getLogger("dask_xray_reporter")
 
-SAMPLE_INTERVAL_MS = int(os.environ.get("XRAY_SAMPLE_INTERVAL_MS", "5000"))
-# grace period after the last client disconnects before we flush
-FLUSH_GRACE_S = float(os.environ.get("XRAY_FLUSH_GRACE_S", "20"))
+# NB: env vars are read at *use* time, not import time, so that setting them
+# after importing the package (e.g. in a notebook cell) still takes effect.
+def _sample_interval_ms() -> int:
+    return int(os.environ.get("XRAY_SAMPLE_INTERVAL_MS", "5000"))
+
+
+def _flush_grace_s() -> float:
+    return float(os.environ.get("XRAY_FLUSH_GRACE_S", "20"))
 
 
 def _real_clients(scheduler) -> list[str]:
@@ -51,12 +56,14 @@ class XRayReporter(SchedulerPlugin):
         self._pc: PeriodicCallback | None = None
         self._flushing = False
         self._flushed_once = False
+        self.tg_snapshot: dict[str, dict] = {}
 
     # ------------------------------------------------------------ lifecycle
     async def start(self, scheduler):
-        self._pc = PeriodicCallback(self._sample, SAMPLE_INTERVAL_MS)
+        interval = _sample_interval_ms()
+        self._pc = PeriodicCallback(self._sample, interval)
         self._pc.start()
-        log.info("xray-reporter started (sample interval %sms)", SAMPLE_INTERVAL_MS)
+        log.info("xray-reporter started (sample interval %sms)", interval)
 
     async def before_close(self):
         # graceful scheduler shutdown (Dataproc job end / cluster delete)
@@ -85,7 +92,7 @@ class XRayReporter(SchedulerPlugin):
             # client shows up (common in per-job ephemeral clusters where
             # teardown may be a hard kill).
             loop = asyncio.get_event_loop()
-            loop.call_later(FLUSH_GRACE_S, self._flush_if_still_idle)
+            loop.call_later(_flush_grace_s(), self._flush_if_still_idle)
 
     def _flush_if_still_idle(self):
         if not _real_clients(self.scheduler):
@@ -112,7 +119,9 @@ class XRayReporter(SchedulerPlugin):
             if g is not None:
                 gils.append(g)
             gpu = m.get("gpu") or {}
-            g_util = gpu.get("utilization")
+            g_util = gpu.get("utilization", m.get("gpu_utilization"))
+            if "memory-used" not in gpu and m.get("gpu_memory_used") is not None:
+                gpu = {"memory-used": m.get("gpu_memory_used")}
             if g_util is not None:
                 gpu_utils.append(g_util)
                 gpu_mem.append(gpu.get("memory-used", 0))
@@ -134,23 +143,27 @@ class XRayReporter(SchedulerPlugin):
             "gpu_mem_total": sum(gpu_mem) if gpu_mem else None,
             "gil_contention_mean": (sum(gils) / len(gils)) if gils else None,
         })
+        self._snapshot_task_groups()
 
-    # ------------------------------------------------------------ harvest
-    def _harvest(self) -> dict:
-        s = self.scheduler
-        task_groups = []
-        for name, tg in list(getattr(s, "task_groups", {}).items()):
+    def _snapshot_task_groups(self):
+        for name, tg in list(getattr(self.scheduler, "task_groups", {}).items()):
             try:
-                task_groups.append({
-                    "name": name,
+                self.tg_snapshot[str(name)] = {
+                    "name": str(name),
                     "states": dict(getattr(tg, "states", {}) or {}),
                     "duration": float(getattr(tg, "duration", 0.0) or 0.0),
                     "nbytes_total": int(getattr(tg, "nbytes_total", 0) or 0),
                     "all_durations": {k: float(v) for k, v in
                                       dict(getattr(tg, "all_durations", {}) or {}).items()},
-                })
+                }
             except Exception:
                 continue
+
+    # ------------------------------------------------------------ harvest
+    def _harvest(self) -> dict:
+        s = self.scheduler
+        self._snapshot_task_groups()  # catch anything alive right now
+        task_groups = list(self.tg_snapshot.values())
         fine = []
         for k, v in dict(getattr(s, "cumulative_worker_metrics", {}) or {}).items():
             try:

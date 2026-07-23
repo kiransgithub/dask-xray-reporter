@@ -10,8 +10,11 @@ from collections import defaultdict
 
 GiB = 1024 ** 3
 _SEV_ORDER = {"high": 0, "medium": 1, "info": 2}
-# minimum run length before the idle-cluster rule applies
-_MIN_WALL_S = float(os.environ.get("XRAY_MIN_WALL_S", "120"))
+
+
+def _min_wall_s() -> float:
+    # read at call time so notebook/env changes after import still apply
+    return float(os.environ.get("XRAY_MIN_WALL_S", "120"))
 
 
 def _mean(xs):
@@ -129,7 +132,7 @@ def analyze(data: dict) -> list[dict]:
                            "read time.",
         ))
 
-    if s["occupancy"] < 0.5 and s["wall_seconds"] > _MIN_WALL_S:
+    if s["occupancy"] < 0.5 and s["wall_seconds"] > _min_wall_s():
         f.append(dict(
             severity="medium",
             title=f"Cluster idle {100*(1-s['occupancy']):.0f}% of the time",
