@@ -7,9 +7,9 @@ import asyncio, json, os, sys, time
 
 SCEN, VAR = sys.argv[1], sys.argv[2]
 OUT = f"/home/claude/bench/{SCEN}_{VAR}"
-os.environ["XRAY_LOCAL_DIR"] = OUT
-os.environ.setdefault("XRAY_SAMPLE_INTERVAL_MS", "300")
-os.environ.setdefault("XRAY_MIN_WALL_S", "5")
+os.environ["DASKLENS_LOCAL_DIR"] = OUT
+os.environ.setdefault("DASKLENS_SAMPLE_INTERVAL_MS", "300")
+os.environ.setdefault("DASKLENS_MIN_WALL_S", "5")
 
 import dask
 from distributed import Client, LocalCluster, wait
@@ -81,7 +81,7 @@ WLS = {"tiny": wl_tiny, "shuffle": wl_shuffle,
 async def main():
     async with LocalCluster(
         asynchronous=True, dashboard_address=None,
-        scheduler_kwargs={"preload": ["dask_xray_reporter.preload_scheduler"]},
+        scheduler_kwargs={"preload": ["dasklens.preload_scheduler"]},
         **CLUSTER_KW,
     ) as cluster:
         async with Client(cluster, asynchronous=True) as client:
@@ -89,7 +89,7 @@ async def main():
             await WLS[SCEN](client)
             wall = time.time() - t0
             await asyncio.sleep(1.0)  # let the sampler catch the tail
-        await cluster.scheduler.plugins["xray-reporter"].flush(
+        await cluster.scheduler.plugins["dasklens"].flush(
             reason=f"bench-{SCEN}-{VAR}")
     with open(os.path.join(OUT, "summary.txt")) as fh:
         summ = fh.read()

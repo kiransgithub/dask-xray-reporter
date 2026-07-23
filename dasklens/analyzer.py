@@ -14,7 +14,7 @@ _SEV_ORDER = {"high": 0, "medium": 1, "info": 2}
 
 def _min_wall_s() -> float:
     # read at call time so notebook/env changes after import still apply
-    return float(os.environ.get("XRAY_MIN_WALL_S", "120"))
+    return float(os.environ.get("DASKLENS_MIN_WALL_S", "120"))
 
 
 def _mean(xs):

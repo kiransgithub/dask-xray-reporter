@@ -1,4 +1,4 @@
-# dask-xray-reporter
+# dasklens
 
 Zero-touch, human-readable performance reports for Dask on GCP Dataproc.
 No dashboard, no user code changes: a `SchedulerPlugin` injected via
@@ -23,22 +23,22 @@ stdout so it shows up at the end of the Dataproc job driver output.
   cluster, GIL contention, serialization overhead, idle GPUs, failures).
 - **Flush triggers:** graceful scheduler close / preload `dask_teardown`
   (ephemeral clusters), plus a fallback when the **last client disconnects**
-  (grace window `XRAY_FLUSH_GRACE_S`, default 20s) in case teardown is a
+  (grace window `DASKLENS_FLUSH_GRACE_S`, default 20s) in case teardown is a
   hard kill.
 - **Delivery:** self-contained HTML + text summary to
-  `gs://$XRAY_GCS_BUCKET/$XRAY_GCS_PREFIX/<cluster>/<utc-ts>/` using the
-  cluster service account (ADC). Local copy always kept in `/tmp/dask-xray`.
+  `gs://$DASKLENS_GCS_BUCKET/$DASKLENS_GCS_PREFIX/<cluster>/<utc-ts>/` using the
+  cluster service account (ADC). Local copy always kept in `/tmp/dasklens`.
 
 ## Injecting into your Docker image
 
 ```dockerfile
 RUN pip install --no-cache-dir \
-      dask-xray-reporter[gcs,gpu]        # or: pip install /opt/wheels/...
+      dasklens[gcs,gpu]        # or: pip install /opt/wheels/...
 
-ENV DASK_DISTRIBUTED__SCHEDULER__PRELOAD='["dask_xray_reporter.preload_scheduler"]' \
+ENV DASK_DISTRIBUTED__SCHEDULER__PRELOAD='["dasklens.preload_scheduler"]' \
     DASK_DISTRIBUTED__ADMIN__SYSTEM_MONITOR__GIL__ENABLED=true \
-    XRAY_GCS_BUCKET=my-team-dask-reports \
-    XRAY_GCS_PREFIX=dask-xray
+    DASKLENS_GCS_BUCKET=my-team-dask-reports \
+    DASKLENS_GCS_PREFIX=dasklens
 ```
 
 That's it — every `dask scheduler` launched from this image is
@@ -50,7 +50,7 @@ Alternative to env vars: drop a `distributed.yaml` into `/etc/dask/`:
 ```yaml
 distributed:
   scheduler:
-    preload: ["dask_xray_reporter.preload_scheduler"]
+    preload: ["dasklens.preload_scheduler"]
   admin:
     system-monitor:
       gil:
@@ -61,21 +61,21 @@ distributed:
 
 - Grant the cluster service account `roles/storage.objectCreator` on the
   report bucket.
-- `DATAPROC_CLUSTER_NAME` (or `XRAY_CLUSTER_NAME`) is used in the report
+- `DATAPROC_CLUSTER_NAME` (or `DASKLENS_CLUSTER_NAME`) is used in the report
   path; set it in the image or init action if not already present.
 - For a Dataproc job, the final driver log line is
-  `=== Dask X-Ray report (...): gs://... ===` — users click straight
+  `=== DaskLens report (...): gs://... ===` — users click straight
   through without ever touching the dashboard.
 
 ## Configuration
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `XRAY_GCS_BUCKET` | (unset) | Report bucket; local-only if unset |
-| `XRAY_GCS_PREFIX` | `dask-xray` | Object prefix |
-| `XRAY_SAMPLE_INTERVAL_MS` | `5000` | Telemetry sample interval |
-| `XRAY_FLUSH_GRACE_S` | `20` | Wait after last client disconnect |
-| `XRAY_LOCAL_DIR` | `/tmp/dask-xray` | Local report copy |
+| `DASKLENS_GCS_BUCKET` | (unset) | Report bucket; local-only if unset |
+| `DASKLENS_GCS_PREFIX` | `dasklens` | Object prefix |
+| `DASKLENS_SAMPLE_INTERVAL_MS` | `5000` | Telemetry sample interval |
+| `DASKLENS_FLUSH_GRACE_S` | `20` | Wait after last client disconnect |
+| `DASKLENS_LOCAL_DIR` | `/tmp/dasklens` | Local report copy |
 
 ## Version compatibility
 

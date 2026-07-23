@@ -1,7 +1,7 @@
 # Benchmarks: do the recommendations actually help?
 
 Method: four realistic Dask anti-patterns, each run twice on a LocalCluster
-(distributed 2026.7.1, 2 workers) with the X-Ray plugin active. Variant A is
+(distributed 2026.7.1, 2 workers) with the DaskLens plugin active. Variant A is
 the naive baseline; variant B applies **only what A's report recommended**,
 then reruns the identical workload. Harness: `docs/benchmarks/bench.py`;
 per-run reports are in this directory.
@@ -27,7 +27,7 @@ runs came back with no high/medium findings.
    severity when contention > 25%); without that metric, noncpu dominance is
    reported only as an info-level note suggesting enabling the GIL monitor.
 2. **Idle-cluster rule wall-time gate made configurable**
-   (`XRAY_MIN_WALL_S`, default 120s) so short jobs don't get spurious idle
+   (`DASKLENS_MIN_WALL_S`, default 120s) so short jobs don't get spurious idle
    findings while benchmarks/tests can lower it.
 3. **Spill scenario tuning note:** aggressive reductions (e.g. `.std()`) on
    memory-tight workers can OOM-kill workers outright rather than spill;

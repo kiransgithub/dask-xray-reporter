@@ -1,4 +1,4 @@
-"""XRayReporter: a passive SchedulerPlugin that records cluster telemetry
+"""DaskLens: a passive SchedulerPlugin that records cluster telemetry
 and produces a human-readable post-run report.
 
 Zero user-code changes: activated via distributed preload (see
@@ -24,24 +24,24 @@ try:  # key_split moved around across dask versions
 except ImportError:  # pragma: no cover
     from dask.base import key_split  # type: ignore
 
-log = logging.getLogger("dask_xray_reporter")
+log = logging.getLogger("dasklens")
 
 # NB: env vars are read at *use* time, not import time, so that setting them
 # after importing the package (e.g. in a notebook cell) still takes effect.
 def _sample_interval_ms() -> int:
-    return int(os.environ.get("XRAY_SAMPLE_INTERVAL_MS", "5000"))
+    return int(os.environ.get("DASKLENS_SAMPLE_INTERVAL_MS", "5000"))
 
 
 def _flush_grace_s() -> float:
-    return float(os.environ.get("XRAY_FLUSH_GRACE_S", "20"))
+    return float(os.environ.get("DASKLENS_FLUSH_GRACE_S", "20"))
 
 
 def _real_clients(scheduler) -> list[str]:
     return [c for c in scheduler.clients if not str(c).startswith("fire-and-forget")]
 
 
-class XRayReporter(SchedulerPlugin):
-    name = "xray-reporter"
+class DaskLens(SchedulerPlugin):
+    name = "dasklens"
     idempotent = True
 
     def __init__(self, scheduler):
@@ -64,7 +64,7 @@ class XRayReporter(SchedulerPlugin):
         interval = _sample_interval_ms()
         self._pc = PeriodicCallback(self._sample, interval)
         self._pc.start()
-        log.info("xray-reporter started (sample interval %sms)", interval)
+        log.info("dasklens started (sample interval %sms)", interval)
 
     async def before_close(self):
         # graceful scheduler shutdown (Dataproc job end / cluster delete)
@@ -234,10 +234,10 @@ class XRayReporter(SchedulerPlugin):
             )
             if url:
                 # stdout on purpose: surfaces in the Dataproc job driver log
-                print(f"\n=== Dask X-Ray report ({reason}): {url} ===\n", flush=True)
+                print(f"\n=== DaskLens report ({reason}): {url} ===\n", flush=True)
             self._flushed_once = True
         except Exception:
-            log.exception("xray-reporter flush failed (reason=%s)", reason)
+            log.exception("dasklens flush failed (reason=%s)", reason)
         finally:
             self._flushing = False
 

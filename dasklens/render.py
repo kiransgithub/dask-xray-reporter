@@ -137,7 +137,7 @@ def render_text(data: dict, findings: list[dict]) -> str:
                f"{_fmt_bytes(sum(w.get('memory_limit', 0) for w in ws))} mem limit, "
                f"{sum(1 for w in ws if w.get('has_gpu') or w.get('gpu_name'))} GPU workers")
     lines = [
-        "DASK X-RAY REPORT",
+        "DASKLENS REPORT",
         sysline,
         f"Wall time {_fmt_dur(s['wall_seconds'])} · "
         f"{s['n_tasks_completed']:,} tasks · {s['max_workers']} workers · "
@@ -194,7 +194,7 @@ def render_html(data: dict, findings: list[dict]) -> str:
 
     return f"""<!doctype html><html lang='en'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>Dask X-Ray · {when}</title>
+<title>DaskLens · {when}</title>
 <style>
 :root {{ --ink:#17202A; --paper:#FBFBF8; --line:#D8D9D2; --accent:#1C3F94; }}
 * {{ box-sizing:border-box }}
@@ -243,7 +243,7 @@ th {{ font-size:11px; text-transform:uppercase; letter-spacing:.07em;
 footer {{ margin-top:40px; color:#5B6470; font-size:12px }}
 </style></head><body><main>
 <header>
-  <h1>Dask X-Ray report</h1>
+  <h1>DaskLens report</h1>
   <div class='sub'>{_html.escape(meta['scheduler_address'])} · dask
   {_html.escape(meta['dask_version'])} · {when}</div>
 </header>
@@ -261,6 +261,6 @@ footer {{ margin-top:40px; color:#5B6470; font-size:12px }}
 {gpu_spark}
 <h2>Heaviest task groups</h2>
 {_tg_table(data.get('task_groups', []))}
-<footer>Generated automatically by dask-xray-reporter. Sampling interval and
-delivery are configured via XRAY_* environment variables.</footer>
+<footer>Generated automatically by dasklens. Sampling interval and
+delivery are configured via DASKLENS_* environment variables.</footer>
 </main></body></html>"""
